@@ -155,3 +155,23 @@ test('the fixture verifies against its own csv', () => {
   assert.equal(r.status, 0, r.stdout + r.stderr)
   assert.match(r.stdout, /receipts verified/)
 })
+
+test("the README's first examples are what the fixture prints", async () => {
+  const { cp, mkdtemp, readFile, writeFile } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const fixture = join(ROOT, 'fixtures', 'sample-experiment')
+  const readme = await readFile(join(ROOT, 'README.md'), 'utf8')
+  assert.ok(readme.includes(cli(fixture, '--check').stdout.trim()))
+
+  const dir = await mkdtemp(join(tmpdir(), 'wt-readme-'))
+  await cp(fixture, dir, { recursive: true })
+  const edit = async (file: string, from: string, to: string) => {
+    const text = await readFile(join(dir, file), 'utf8')
+    assert.ok(text.includes(from))
+    await writeFile(join(dir, file), text.replace(from, to))
+  }
+  await edit('report.md', '{{m:cvr_lift}}', '15%')
+  await edit('metrics.json', '"value": 1428', '"value": 1440')
+  const { stdout } = cli(dir, '--check')
+  assert.ok(readme.includes(stdout.slice(stdout.indexOf('2 error(s)')).trim()))
+})

@@ -8,23 +8,34 @@
 
 Reports that hold water — every number carries its **receipt**, and ungrounded claims **fail the build**.
 
+From a clone of this repo:
+
 ```bash
-npx watertight report.md metrics.json
+npx watertight fixtures/sample-experiment --check
 ```
 
 ```
-watertight v0.8.0 · 20 grounded metrics · 4 claims · 5 identifiers
-holds water → report.html
+watertight v0.8.0 · 6 grounded metrics · 1 claims · 2 identifiers · 1 raw escape(s)
+holds water (check only — nothing written)
 ```
 
-An ungrounded number is a **leak**. A report with zero leaks **holds water**:
+An ungrounded number is a **leak**. A report with zero leaks **holds water**.
+Type the lift by hand as 15% in that sample and misstate its revenue total, and
+it no longer builds:
 
 ```
 2 error(s) — the report does not hold water:
 
-  ✗ [naked-number] report.md:31 — "15%" appears in the narrative without a receipt
-  ✗ [derived-mismatch] metric "revenue_total" is 1440, but its parts sum to 1428
+  ✗ [derived-mismatch] metric "revenue_delta" is 1440, but its parts sum to 1428
+    A derived value must be correctly rounded to its own precision.
+  ✗ [naked-number] report.md:8 — "15%" appears in the narrative without a receipt
+    Bind it to the IR as {{m:…}} or {{id:…}}, or mark deliberate prose as {{raw:…}}.
 ```
+
+The HTML it builds — each underlined figure shows its receipt on hover, and all
+of them are listed at the end:
+
+<img src="docs/report-html.png" width="560" alt="The sample report rendered to HTML: every figure in the prose is underlined, and a numbered receipts list below gives each one's source, window and fetch date">
 
 <br>
 
@@ -173,7 +184,7 @@ watertight report.md metrics.json    # → report.html (self-contained, hover fo
 watertight . --format md             # → grounded markdown (below)
 watertight . --check                 # verify only, write nothing (CI)
 watertight . --check --max-age 30    # also fail receipts older than 30 days
-watertight . --strict                # promote warnings (worded-number) to errors
+watertight . --strict                # promote warnings to errors
 watertight . --max-raw 2             # bound the {{raw:}} escape hatch
 watertight verify .                  # re-fetch sources and compare — writes nothing
 watertight . --json                  # machine-readable result
@@ -211,17 +222,19 @@ figure shows its receipt.
 
 | check | catches |
 |---|---|
-| `naked-number` | any digit in prose not covered by a reference — heading text included; dates, URLs, code spans, letter-prefixed name tokens (`Q3`, `v6.109.0`, `iOS15`) and `{{raw:}}` are exempt |
+| `naked-number` | any digit in prose not covered by a reference — heading text and metric units included. Exempt: dates, URLs, fenced code, `{{raw:}}`, the markers of real ordered lists, and letter-prefixed names (`Q3`, `v6.109.0`, `iOS15` — but not `USD1500` or `x3`). Inline code is exempt as syntax, but a span that is only a quantity (`15%`, `1,428`) fails; a plain number or a percentage inside a longer span warns |
 | `unknown-ref` | `{{m:...}}` / `{{id:...}}` pointing at nothing |
-| `missing-field` | a measured metric without `source`, `window`, or `fetched_at` |
+| `missing-field` | a measured metric without `source` (an object with a `type`), `window`, or `fetched_at` — `null`, `""` and `{}` count as missing |
 | `definition-required` | a `ratio` / `ratio-point` metric with no stated basis — this is how a fill rate of 107% stays honest |
-| `derived-mismatch` | a `sum` that doesn't add up; a `pct_change` that doesn't recompute — to the stored value's own precision, so `0.161` passes as 16.1% but `0.15` for 15.5% fails |
+| `derived-mismatch` | a `sum` that doesn't add up; a `pct_change` that doesn't recompute — to the stored value's own precision, so `0.161` passes as 16.1% but `0.15` for 15.5% fails. Rates and zeros are held to two decimals at least, so a stored `0` cannot stand for +45% |
+| `unit-mismatch` | *(warn)* a `pct_change` declared as `ratio-point` — 3.1% to 3.6% is +16.1%, not +16.1%p |
 | `claim-without-evidence` | a `{{claim:}}` with no `evidence:` keys, or keys that don't exist |
 | `malformed-marker` | anything still marker-shaped after every recognised form — a typo'd `{{claim:…\|evidnce:…}}` must fail, not render verbatim |
 | `bad-derived` | derived ops referencing missing or non-numeric inputs |
 | `empty-ir` | a report "grounded" in nothing |
 | `stale-metric` | with `--max-age <days>`: a receipt whose `fetched_at` is older than the budget — numbers age |
-| `identifier-measurement` | an identifier whose value is shaped like a measurement (`"47%"`, `"1,428"`) — a number smuggled past the receipt requirement through the id door |
+| `bad-fetched-at` | with `--max-age <days>`: a `fetched_at` that is not a date or lies in the future; `"-"` states that there was no fetch |
+| `identifier-measurement` | an identifier whose value is shaped like a measurement (`"47%"`, `"1,428"`, `"15 percent"`) or is a bare number (`"1428"`) — a number smuggled past the receipt requirement through the id door. Spell out what a numeric name names: `"v3.2"`, `"build 4512"` |
 | `raw-budget` | with `--max-raw <n>`: more `{{raw:}}` escapes than the budget — the escape hatch stays boundable |
 | `worded-number` | *(warn)* a quantity written in words — "doubled", "half of", "a million", plus a small Korean dictionary — that no receipt can bind to; `--strict` makes it fail |
 | `assertion-failed` | an `assertions` comparison that is false — the numbers no longer support the conclusion |
