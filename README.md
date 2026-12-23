@@ -15,7 +15,7 @@ npx watertight fixtures/sample-experiment --check
 ```
 
 ```
-watertight v0.8.0 · 6 grounded metrics · 1 claims · 2 identifiers · 1 raw escape(s)
+watertight v0.9.0 · 6 grounded metrics · 1 claims · 2 identifiers · 1 raw escape(s)
 holds water (check only — nothing written)
 ```
 
