@@ -1,7 +1,7 @@
 import { execSync } from 'node:child_process'
 import { readFile, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
-import { statedDecimals } from './derive.js'
+import { derive, statedDecimals } from './derive.js'
 import type { Metric, Source } from './types.js'
 
 /**
@@ -157,49 +157,14 @@ export async function refresh(irPath: string, options: RefreshOptions): Promise<
           result.errors.push({ key, message })
         }
       }
-      const endpoint = (v: number | string): number | undefined => {
-        if (typeof v === 'number') return v
-        const ref = raw.metrics[v]
-        return ref && typeof ref.value === 'number' ? ref.value : undefined
+      const derived = derive(m, raw.metrics)
+      if ('problems' in derived) {
+        fail(`${derived.problems.join('; ')} — not recomputed`)
+        continue
       }
       // every recomputed value keeps the author's stated precision — refresh must not
       // turn 0.155 into 0.1551724 or write float noise over an exact 0.3
-      const rounded = (v: number) => Number(v.toFixed(statedDecimals(m)))
-      let computed: number
-      if (m.derived.op === 'sum' || m.derived.op === 'avg') {
-        if (!Array.isArray(m.derived.of) || m.derived.of.length === 0) {
-          fail(`${m.derived.op} needs a non-empty "of" array — not recomputed`)
-          continue
-        }
-        const total = m.derived.of.reduce((acc, ref) => {
-          const part = raw.metrics[ref]
-          return acc + (part && typeof part.value === 'number' ? part.value : NaN)
-        }, 0)
-        if (!Number.isFinite(total)) {
-          fail(`${m.derived.op} references unknown or non-scalar metrics — not recomputed`)
-          continue
-        }
-        computed = rounded(m.derived.op === 'avg' ? total / m.derived.of.length : total)
-      } else if (m.derived.op === 'pct_change') {
-        const before = endpoint(m.derived.before)
-        const after = endpoint(m.derived.after)
-        if (before === undefined || after === undefined || before === 0) {
-          fail('pct_change endpoints are unresolvable or zero — not recomputed')
-          continue
-        }
-        computed = rounded((after - before) / before)
-      } else if (m.derived.op === 'ratio' || m.derived.op === 'diff') {
-        const a = endpoint(m.derived.a)
-        const b = endpoint(m.derived.b)
-        if (a === undefined || b === undefined || (m.derived.op === 'ratio' && b === 0)) {
-          fail(`${m.derived.op} operands are unresolvable — not recomputed`)
-          continue
-        }
-        computed = rounded(m.derived.op === 'ratio' ? a / b : a - b)
-      } else {
-        fail(`unknown derived op "${(m.derived as { op: string }).op}" — not recomputed`)
-        continue
-      }
+      const computed = Number(derived.value.toFixed(statedDecimals(m)))
       if (!Number.isFinite(computed)) {
         fail('recomputation produced a non-finite value — the ledger is never overwritten with NaN')
         continue

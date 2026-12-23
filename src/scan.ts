@@ -1,3 +1,4 @@
+import { BARE_CLAIM, CLAIM, evidenceKeys, FENCE, ID_REF, INLINE_CODE, METRIC_REF, RAW } from './markers.js'
 import type { Leak } from './types.js'
 
 /** Same-length whitespace, newlines kept — stripping must not move anything */
@@ -8,7 +9,7 @@ const lineAt = (text: string, index: number): number =>
 
 /** Code shows syntax, it does not state facts — refs and numbers inside it are exempt */
 export const blankCode = (report: string): string =>
-  report.replace(/```[\s\S]*?```/g, blank).replace(/`[^`\n]*`/g, blank)
+  report.replace(FENCE, blank).replace(INLINE_CODE, blank)
 
 const CURRENCY = 'USD|EUR|GBP|JPY|KRW|CNY|RMB|HKD|TWD|SGD|AUD|CAD|NZD|CHF|INR|IDR|THB|VND|MYR|BRL|MXN|SEK|NOK|DKK|PLN'
 const CURRENCY_PREFIXED = new RegExp(`^(${CURRENCY})\\d`, 'i')
@@ -91,21 +92,19 @@ function blankListMarkers(report: string): string {
     .join('\n')
 }
 
-const FENCE = /```[\s\S]*?```/g
-const INLINE_CODE = /`[^`\n]*`/g
-
 /** The prose that remains once every non-statement region is blanked in place. */
 function strippedProse(report: string): string {
   // list markers go first: once a reference is blanked, the text after it looks like a line start
   const prose = blankListMarkers(report.replace(FENCE, blank))
-    .replace(/\{\{(m|id):[\w-]+\}\}/g, blank)
+    .replace(METRIC_REF, blank)
+    .replace(ID_REF, blank)
     // a claim's prose stays scanned — only its syntax is blanked, so a number
     // smuggled into claim text is still a leak, at its true position
     .replace(/\{\{claim:([^|}]*)\|[^}]*\}\}/g, (whole, text: string) => {
       const start = whole.indexOf(text)
       return blank(whole.slice(0, start)) + text + blank(whole.slice(start + text.length))
     })
-    .replace(/\{\{raw:[^}]*\}\}/g, blank)     // explicit, greppable escape hatch
+    .replace(RAW, blank)     // explicit, greppable escape hatch
     .replace(INLINE_CODE, blank)               // syntax — scanCodeNumbers reads the measurements out of it
     .replace(/\]\([^)\s]*\)/g, blank)          // markdown link targets — URLs locate, they do not measure
     .replace(/https?:\/\/\S+/g, blank)         // bare URLs, same reason
@@ -156,7 +155,7 @@ export function scanUnit(key: string, unit: string): Leak[] {
  * percentage inside a longer span may be CSS, so those only warn.
  */
 export function scanCodeNumbers(report: string): Leak[] {
-  const text = report.replace(FENCE, blank).replace(/\{\{raw:[^}]*\}\}/g, blank)
+  const text = report.replace(FENCE, blank).replace(RAW, blank)
   const leaks: Leak[] = []
   for (const m of text.matchAll(INLINE_CODE)) {
     const code = m[0].slice(1, -1).trim()
@@ -182,10 +181,10 @@ export function scanRefs(
 ): Leak[] {
   const leaks: Leak[] = []
   const report = blankCode(rawReport)
-  for (const m of report.matchAll(/\{\{claim:([^|}]*)\|\s*evidence:([^}]*)\}\}/g)) {
+  for (const m of report.matchAll(CLAIM)) {
     const [, text, evidence] = m
     const line = lineAt(report, m.index)
-    const keys = evidence.split(',').map((k) => k.trim()).filter(Boolean)
+    const keys = evidenceKeys(evidence)
     if (keys.length === 0) {
       leaks.push({
         severity: 'error',
@@ -202,7 +201,7 @@ export function scanRefs(
     }
   }
   // a claim marker missing its evidence clause entirely is malformed, not exempt
-  for (const m of report.matchAll(/\{\{claim:([^|}]*)\}\}/g)) {
+  for (const m of report.matchAll(BARE_CLAIM)) {
     leaks.push({
       severity: 'error',
       rule: 'claim-without-evidence',
@@ -211,12 +210,12 @@ export function scanRefs(
       detail: 'Write it as {{claim: … | evidence: metric_key}}.',
     })
   }
-  for (const m of report.matchAll(/\{\{m:([\w-]+)\}\}/g)) {
+  for (const m of report.matchAll(METRIC_REF)) {
     if (!metricKeys.has(m[1])) {
       leaks.push({ severity: 'error', rule: 'unknown-ref', line: lineAt(report, m.index), message: `{{m:${m[1]}}} is not in the IR` })
     }
   }
-  for (const m of report.matchAll(/\{\{id:([\w-]+)\}\}/g)) {
+  for (const m of report.matchAll(ID_REF)) {
     if (!idKeys.has(m[1])) {
       leaks.push({ severity: 'error', rule: 'unknown-ref', line: lineAt(report, m.index), message: `{{id:${m[1]}}} is not in the IR` })
     }
@@ -230,10 +229,11 @@ export function scanRefs(
  */
 export function scanMarkers(rawReport: string): Leak[] {
   const known = blankCode(rawReport)
-    .replace(/\{\{(m|id):[\w-]+\}\}/g, blank)
-    .replace(/\{\{raw:[^}]*\}\}/g, blank)
-    .replace(/\{\{claim:[^|}]*\|\s*evidence:[^}]*\}\}/g, blank)
-    .replace(/\{\{claim:[^|}]*\}\}/g, blank) // no-pipe form is already claim-without-evidence
+    .replace(METRIC_REF, blank)
+    .replace(ID_REF, blank)
+    .replace(RAW, blank)
+    .replace(CLAIM, blank)
+    .replace(BARE_CLAIM, blank) // no-pipe form is already claim-without-evidence
   const leaks: Leak[] = []
   for (const m of known.matchAll(/\{\{[^}]*\}\}?/g)) {
     leaks.push({

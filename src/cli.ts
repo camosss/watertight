@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path'
 import { compile, type Format } from './compile.js'
 import { basename } from 'node:path'
 import { refresh, type Fetcher } from './refresh.js'
+import { CLAIM, evidenceKeys } from './markers.js'
 import { parseIr } from './ir.js'
 import { init } from './init.js'
 import { pathToFileURL } from 'node:url'
@@ -201,8 +202,8 @@ async function main() {
     const reviewClaims: { claim: string; evidence: string[] }[] = []
     if (changedKeys.size > 0 && (await exists(reportPath))) {
       const report = await readFile(reportPath, 'utf8')
-      for (const [, text, evidence] of report.matchAll(/\{\{claim:([^|}]*)\|\s*evidence:([^}]*)\}\}/g)) {
-        const cited = evidence.split(',').map((k) => k.trim()).filter((k) => changedKeys.has(k))
+      for (const [, text, evidence] of report.matchAll(CLAIM)) {
+        const cited = evidenceKeys(evidence).filter((k) => changedKeys.has(k))
         if (cited.length > 0) reviewClaims.push({ claim: text.trim(), evidence: cited })
       }
     }

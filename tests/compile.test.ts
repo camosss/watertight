@@ -647,7 +647,7 @@ test('the unknown-op message lists every op the compiler supports', async () => 
   const { leaks } = await compileCase('V {{m:s}}.', {
     metrics: { s: { value: 1, unit: 'USD', derived: { op: 'median', of: ['s'] } } },
   })
-  for (const op of ['sum', 'avg', 'pct_change', 'ratio', 'diff']) assert.ok(leaks[0].detail?.includes(op), op)
+  for (const op of ['sum', 'avg', 'pct_change', 'ratio', 'diff']) assert.ok(leaks[0].message.includes(op), op)
 })
 
 test('a unit is escaped in the html render, in prose and in the receipts', async () => {

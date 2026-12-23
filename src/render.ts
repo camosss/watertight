@@ -1,3 +1,4 @@
+import { CLAIM, evidenceKeys, ID_REF, METRIC_REF, RAW } from './markers.js'
 import type { Ir, Metric } from './types.js'
 
 /** How much a reader should trust the number: measured from a source, recomputed, or assumed. */
@@ -84,17 +85,16 @@ export function render(report: string, ir: Ir): string {
   }
   const { text: protectedReport, restore } = protectCode(escapeHtml(report))
   const grounded = restore(protectedReport
-    .replace(/\{\{m:([\w-]+)\}\}/g, (_, key) => {
+    .replace(METRIC_REF, (_, key) => {
       if (!used.includes(key)) used.push(key)
       const m = ir.metrics[key]
       const assumption = metricKind(m) === 'assumption'
       // an assumption is a different grade of receipt — the reader sees it without hovering
       return `<b class="w${assumption ? ' a' : ''}" title="${escapeHtml(receipt(m))}">${escapeHtml(formatValue(m))}<sup>${assumption ? '†ᵃ' : '†'}</sup></b>`
     })
-    .replace(/\{\{id:([\w-]+)\}\}/g, (_, key) => `<code>${escapeHtml(ir.identifiers[key])}</code>`)
-    .replace(/\{\{claim:([^|}]*)\|\s*evidence:([^}]*)\}\}/g, (_, text, evidence) => {
-      const keys = evidence.split(',').map((k: string) => k.trim()).filter(Boolean)
-      const receipts = keys
+    .replace(ID_REF, (_, key) => `<code>${escapeHtml(ir.identifiers[key])}</code>`)
+    .replace(CLAIM, (_, text, evidence) => {
+      const receipts = evidenceKeys(evidence)
         .map((k: string) => {
           const a = ir.assertions[k]
           if (a) return `${k} = assertion (${a.a} ${a.op} ${a.b} — holds)`
@@ -105,7 +105,7 @@ export function render(report: string, ir: Ir): string {
       return `<span class="c" title="${escapeHtml(receipts)}">${text.trim()}<sup>‡</sup></span>`
     })
     // the whole report was escaped above — escaping again would print the entities
-    .replace(/\{\{raw:([^}]*)\}\}/g, (_, text) => text))
+    .replace(RAW, (_, text) => text))
 
   return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
