@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { parseIr } from '../src/ir.js'
 import { refresh } from '../src/refresh.js'
 
 const MEASURED = { unit: 'count', window: 'w', fetched_at: 'old' }
@@ -202,4 +203,26 @@ test('an empty avg never writes NaN into the ledger, and sourceless metrics are 
   assert.equal(result.skipped.some((s) => s.key === 'orphan' && /no source/.test(s.reason)), true)
   const written = JSON.parse(await readFile(irPath, 'utf8'))
   assert.equal(written.metrics.t.value, 5)
+})
+
+test('refresh writes a derived value the compiler then accepts', async () => {
+  const { dir, irPath } = await setup(
+    {
+      a: { ...MEASURED, value: 100, source: { type: 'csv', file: 'v.csv', cell: 'A1' } },
+      b: { ...MEASURED, value: 145, source: { type: 'csv', file: 'v.csv', cell: 'A2' } },
+      flat: { value: 0, unit: 'ratio', definition: 'd', derived: { op: 'pct_change', before: 'a', after: 'b' } },
+      tiny: { value: 1e-7, unit: 'count', derived: { op: 'ratio', a: 'a', b: 1e9 } },
+    },
+    { 'v.csv': '100\n145\n' },
+  )
+  try {
+    await refresh(irPath, { allowCommands: false, dryRun: false })
+    const written = JSON.parse(await readFile(irPath, 'utf8'))
+    assert.equal(written.metrics.flat.value, 0.45)
+    // exponential notation keeps its precision instead of collapsing to zero
+    assert.equal(written.metrics.tiny.value, 1e-7)
+    assert.deepEqual(parseIr(written).leaks, [])
+  } finally {
+    await rm(dir, { recursive: true })
+  }
 })
