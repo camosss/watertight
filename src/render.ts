@@ -87,7 +87,7 @@ export function render(report: string, ir: Ir): string {
       const m = ir.metrics[key]
       const assumption = metricKind(m) === 'assumption'
       // an assumption is a different grade of receipt — the reader sees it without hovering
-      return `<b class="w${assumption ? ' a' : ''}" title="${escapeHtml(receipt(m))}">${formatValue(m)}<sup>${assumption ? '†ᵃ' : '†'}</sup></b>`
+      return `<b class="w${assumption ? ' a' : ''}" title="${escapeHtml(receipt(m))}">${escapeHtml(formatValue(m))}<sup>${assumption ? '†ᵃ' : '†'}</sup></b>`
     })
     .replace(/\{\{id:([\w-]+)\}\}/g, (_, key) => `<code>${escapeHtml(ir.identifiers[key])}</code>`)
     .replace(/\{\{claim:([^|}]*)\|\s*evidence:([^}]*)\}\}/g, (_, text, evidence) => {
@@ -102,7 +102,8 @@ export function render(report: string, ir: Ir): string {
         .join(' | ')
       return `<span class="c" title="${escapeHtml(receipts)}">${text.trim()}<sup>‡</sup></span>`
     })
-    .replace(/\{\{raw:([^}]*)\}\}/g, (_, text) => escapeHtml(text)))
+    // the whole report was escaped above — escaping again would print the entities
+    .replace(/\{\{raw:([^}]*)\}\}/g, (_, text) => text))
 
   return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
@@ -124,7 +125,7 @@ ${used
     const kind = metricKind(m)
     const tag = kind === 'assumption' ? ' <em>(assumption — not measured)</em>' : ''
     const line = escapeHtml(receipt(m)).replace(/https?:\/\/[^\s<>"')]+/g, (url) => `<a href="${url}">${url}</a>`)
-    return `<li><b>${escapeHtml(key)}</b> = ${formatValue(m)}${tag}<br><span style="color:#888">${line}</span></li>`
+    return `<li><b>${escapeHtml(key)}</b> = ${escapeHtml(formatValue(m))}${tag}<br><span style="color:#888">${line}</span></li>`
   })
   .join('\n')}
 </ol>

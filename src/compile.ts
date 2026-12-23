@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { parseIr } from './ir.js'
 import { render } from './render.js'
 import { renderMarkdown } from './renderMd.js'
-import { blankCode, scanCodeNumbers, scanMarkers, scanNakedNumbers, scanRefs, scanWordedNumbers } from './scan.js'
+import { blankCode, scanCodeNumbers, scanMarkers, scanNakedNumbers, scanRefs, scanUnit, scanWordedNumbers } from './scan.js'
 import type { Leak } from './types.js'
 
 export type Format = 'html' | 'md'
@@ -91,6 +91,9 @@ export async function compile(
   leaks.push(...scanMarkers(report))
   leaks.push(...scanWordedNumbers(report))
   if (ir) {
+    for (const [key, m] of Object.entries(ir.metrics)) {
+      if (typeof m?.unit === 'string') leaks.push(...scanUnit(key, m.unit))
+    }
     leaks.push(
       ...scanRefs(
         report,

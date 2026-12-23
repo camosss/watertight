@@ -21,6 +21,11 @@ function isName(token: string, next: string): boolean {
   return next !== '%' && !CURRENCY_PREFIXED.test(bare) && !MULTIPLIER.test(bare)
 }
 
+/** Blank the names — an HTML entity (&#x31;) is not one, it renders as its character */
+const blankNames = (text: string): string =>
+  text.replace(/(?<!&#)(?<![A-Za-z0-9가-힣])[A-Za-z]+\d[\w.\-]*/g, (token, at: number, all: string) =>
+    isName(token, all[at + token.length]) ? blank(token) : token)
+
 const PLAIN_NUMBER = /^\d+(\.\d+)?$/
 const QUANTITY = new RegExp(
   `^[+\\-−±~≈]?\\s*(?:(?:${CURRENCY}|[$€£¥₩])\\s*)?(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d+)?`
@@ -92,7 +97,7 @@ const INLINE_CODE = /`[^`\n]*`/g
 /** The prose that remains once every non-statement region is blanked in place. */
 function strippedProse(report: string): string {
   // list markers go first: once a reference is blanked, the text after it looks like a line start
-  return blankListMarkers(report.replace(FENCE, blank))
+  const prose = blankListMarkers(report.replace(FENCE, blank))
     .replace(/\{\{(m|id):[\w-]+\}\}/g, blank)
     // a claim's prose stays scanned — only its syntax is blanked, so a number
     // smuggled into claim text is still a leak, at its true position
@@ -105,10 +110,7 @@ function strippedProse(report: string): string {
     .replace(/\]\([^)\s]*\)/g, blank)          // markdown link targets — URLs locate, they do not measure
     .replace(/https?:\/\/\S+/g, blank)         // bare URLs, same reason
     .replace(/\d{4}-\d{2}-\d{2}/g, blank)      // ISO dates locate, they do not measure
-    // names, not measurements — an HTML entity (&#x31;) is neither, it renders as its character
-    .replace(/(?<!&#)(?<![A-Za-z0-9가-힣])[A-Za-z]+\d[\w.\-]*/g, (token, at: number, all: string) =>
-      isName(token, all[at + token.length]) ? blank(token) : token)
-    .replace(/^#{1,6} +(\d{1,2}\.(?=\s))?/gm, blank) // heading markers and section numbers only — heading TEXT is scanned, people summarise numbers there
+  return blankNames(prose).replace(/^#{1,6} +(\d{1,2}\.(?=\s))?/gm, blank) // heading markers and section numbers only — heading TEXT is scanned, people summarise numbers there
 }
 
 // \p{Nd} covers full-width and other scripts' digits; the ranges are the vulgar fractions
@@ -134,6 +136,18 @@ export function scanNakedNumbers(report: string): Leak[] {
     })
   }
   return leaks
+}
+
+/** A unit is printed right after its value, so a figure hidden in one is a figure in the narrative. */
+export function scanUnit(key: string, unit: string): Leak[] {
+  // "per 1,000 sessions" states the base of a rate — that names the unit, it measures nothing
+  const text = blankNames(unit.replace(/(\bper|\/)\s*\d[\d,]*(?![\d,.]*\s*%)/gi, blank))
+  return [...text.matchAll(NUMBER)].map((m) => ({
+    severity: 'error',
+    rule: 'naked-number',
+    message: `"${m[0].trim()}" sits in the unit of metric "${key}" without a receipt`,
+    detail: 'A unit names what is counted. Give the figure its own metric and reference it.',
+  }))
 }
 
 /**
