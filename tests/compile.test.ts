@@ -90,7 +90,7 @@ test('0.15 for a computed 15.5% change is a leak; 0.155 is not', async () => {
   const ir = (value: number) => ({
     metrics: {
       change: {
-        value, unit: 'ratio-point', definition: 'd',
+        value, unit: 'ratio', definition: 'd',
         derived: { op: 'pct_change', before: 290, after: 335 },
       },
     },
@@ -180,12 +180,12 @@ test('pct_change endpoints may be metric keys, and an unknown key is a leak', as
     b: { ...MEASURED, value: 300 },
   }
   const good = await compileCase('Change: {{m:d}} from {{m:a}} to {{m:b}}.', {
-    metrics: { ...base, d: { value: 0.5, unit: 'ratio-point', definition: 'x', derived: { op: 'pct_change', before: 'a', after: 'b' } } },
+    metrics: { ...base, d: { value: 0.5, unit: 'ratio', definition: 'x', derived: { op: 'pct_change', before: 'a', after: 'b' } } },
   })
   assert.equal(good.leaks.length, 0)
 
   const bad = await compileCase('Change: {{m:d}}.', {
-    metrics: { ...base, d: { value: 0.5, unit: 'ratio-point', definition: 'x', derived: { op: 'pct_change', before: 'a', after: 'nope' } } },
+    metrics: { ...base, d: { value: 0.5, unit: 'ratio', definition: 'x', derived: { op: 'pct_change', before: 'a', after: 'nope' } } },
   })
   assert.deepEqual(bad.leaks.filter((l) => l.severity === 'error').map((l) => l.rule), ['bad-derived'])
 })
@@ -673,4 +673,28 @@ test('a number in a unit is a number in the narrative', async () => {
   }
   // a rate base names the unit
   for (const u of ['USD', 'm2', 'kg CO2', 'USD per 1,000 sessions', 'errors/1000 requests']) assert.deepEqual(await unit(u), [], u)
+})
+
+test('a relative change is a percentage, not percentage points', async () => {
+  const change = (unit: string) => compileCase('V {{m:d}}.', {
+    metrics: { d: { value: 0.161, unit, definition: 'd', derived: { op: 'pct_change', before: 0.031, after: 0.036 } } },
+  }, 'md')
+  const right = await change('ratio')
+  assert.deepEqual(right.leaks, [])
+  assert.match(right.output ?? '', /\*\*\+16\.1%\*\*/)
+
+  const wrong = await change('ratio-point')
+  assert.deepEqual(rulesOf(wrong.leaks), ['warn:unit-mismatch'])
+
+  // the difference of two rates is what %p is for
+  const points = await compileCase('V {{m:d}}.', {
+    metrics: { d: { value: 0.005, unit: 'ratio-point', definition: 'd', derived: { op: 'diff', a: 0.036, b: 0.031 } } },
+  }, 'md')
+  assert.deepEqual(points.leaks, [])
+  assert.match(points.output ?? '', /\+0\.5%p/)
+})
+
+test('the fixture states its relative lift in %', async () => {
+  const { output } = await compile(join(FIXTURE, 'report.md'), join(FIXTURE, 'metrics.json'), 'md')
+  assert.match(output ?? '', /a lift of \*\*\+16\.1%\*\*/)
 })

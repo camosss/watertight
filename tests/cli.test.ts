@@ -50,6 +50,7 @@ test('init scaffolds a pair that holds water, and never overwrites', async () =>
 
   const compiled = cli(dir, '--check')
   assert.equal(compiled.status, 0)
+  assert.doesNotMatch(compiled.stdout, /warning/)
   assert.match(compiled.stdout, /holds water/)
 
   const second = cli('init', dir)
@@ -147,4 +148,10 @@ test('warn-only compile writes the file and exits 0; --strict flips both', async
   const strict = cli(dir, '--strict', '--out', join(dir, 'strict.html'))
   assert.equal(strict.status, 1)
   await assert.rejects(access(join(dir, 'strict.html')))
+})
+
+test('the fixture verifies against its own csv', () => {
+  const r = cli('verify', join(ROOT, 'fixtures', 'sample-experiment'))
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.match(r.stdout, /receipts verified/)
 })

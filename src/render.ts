@@ -41,7 +41,9 @@ export function formatValue(m: Metric): string {
     }
     return `${lo.toLocaleString()}~${hi.toLocaleString()} ${m.unit}`.trim()
   }
-  if (m.unit === 'ratio') return `${(m.value * 100).toFixed(Math.abs(m.value) < 0.01 ? 2 : 1)}%`
+  // a change shows its direction
+  const sign = m.derived?.op === 'pct_change' && m.value >= 0 ? '+' : ''
+  if (m.unit === 'ratio') return `${sign}${(m.value * 100).toFixed(Math.abs(m.value) < 0.01 ? 2 : 1)}%`
   if (m.unit === 'ratio-point') return `${m.value >= 0 ? '+' : ''}${(m.value * 100).toFixed(1)}%p`
   return `${m.value.toLocaleString()} ${m.unit}`.trim()
 }

@@ -107,7 +107,7 @@ test('a custom fetcher covers its source type, and derived changes follow', asyn
   const { irPath } = await setup({
     conv_before: { ...MEASURED, value: 0.031, source: { type: 'mixpanel', bookmark: 'abc' } },
     conv_after: { ...MEASURED, value: 0.036, source: { type: 'mixpanel', bookmark: 'def' } },
-    lift: { value: 0.161, unit: 'ratio-point', definition: 'd', derived: { op: 'pct_change', before: 'conv_before', after: 'conv_after' } },
+    lift: { value: 0.161, unit: 'ratio', definition: 'd', derived: { op: 'pct_change', before: 'conv_before', after: 'conv_after' } },
   })
   const result = await refresh(irPath, {
     allowCommands: false,
