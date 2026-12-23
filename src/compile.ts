@@ -39,9 +39,20 @@ export async function compile(
   if (ir && opts.maxAgeDays !== undefined) {
     const now = opts.now ?? new Date()
     for (const [key, m] of Object.entries(ir.metrics)) {
-      if (!m.fetched_at) continue
+      // "-" is the documented way to say there is no fetch to age; blanks are missing-field
+      if (typeof m?.fetched_at !== 'string' || ['', '-'].includes(m.fetched_at.trim())) continue
       const fetched = new Date(m.fetched_at)
-      if (Number.isNaN(fetched.getTime())) continue // "-" and friends: no date to age
+      const ahead = fetched.getTime() - now.getTime()
+      // a day of slack: a local date can be tomorrow in UTC terms
+      if (Number.isNaN(ahead) || ahead > 86_400_000) {
+        leaks.push({
+          severity: 'error',
+          rule: 'bad-fetched-at',
+          message: `metric "${key}" has fetched_at "${m.fetched_at}" — ${Number.isNaN(ahead) ? 'not a date' : 'in the future'}, so its age cannot be checked`,
+          detail: 'Write the date it was fetched as YYYY-MM-DD, or "-" for a figure that was never fetched.',
+        })
+        continue
+      }
       const days = Math.floor((now.getTime() - fetched.getTime()) / 86_400_000)
       if (days > opts.maxAgeDays) {
         leaks.push({

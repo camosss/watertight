@@ -334,9 +334,9 @@ test('avg, ratio and diff are recomputed like every other derivation', async () 
 test('an identifier shaped like a measurement is a smuggled number', async () => {
   const { leaks } = await compileCase('Grew {{id:growth}} to {{id:revenue}} in {{id:app_version}} flag {{id:flag}} timeout {{id:timeout}}. {{m:x}}', {
     metrics: { x: MEASURED },
-    identifiers: { growth: '47%', revenue: '1,428', app_version: '6.109.0', flag: '45', timeout: '30초' },
+    identifiers: { growth: '47%', revenue: '1,428', app_version: '6.109.0', flag: 'exp_45', timeout: '30초' },
   })
-  // % and thousands-separated forms are measurements; versions, bare flags and durations are names
+  // % and thousands-separated forms are measurements; versions, flags and durations are names
   assert.deepEqual(leaks.map((l) => l.rule), ['identifier-measurement', 'identifier-measurement'])
 })
 
@@ -576,4 +576,75 @@ test('digits outside ASCII are digits to a reader', async () => {
     const { leaks } = await compileCase(`It went ${text}. {{m:x}}`, { metrics: { x: MEASURED } })
     assert.ok(leaks.some((l) => l.rule === 'naked-number'), text)
   }
+})
+
+test('an empty receipt field is a missing one', async () => {
+  const cases: [object, string][] = [
+    [{ source: null, window: null, fetched_at: null }, 'source,window,fetched_at'],
+    [{ source: {}, window: '', fetched_at: '  ' }, 'source,window,fetched_at'],
+    [{ source: { query: 'x.sql' } }, 'source'],
+    [{ source: { type: ' ' } }, 'source'],
+    [{ source: 'dashboard' }, 'source'],
+    [{ window: {}, fetched_at: [] }, 'window,fetched_at'],
+  ]
+  for (const [fields, expected] of cases) {
+    const { leaks, output } = await compileCase('V {{m:x}}.', { metrics: { x: { ...MEASURED, ...fields } } })
+    const named = leaks.filter((l) => l.rule === 'missing-field').map((l) => /source|window|fetched_at/.exec(l.message)?.[0])
+    assert.equal(named.join(), expected, JSON.stringify(fields))
+    assert.equal(output, undefined)
+  }
+  const blankDefinition = await compileCase('V {{m:x}}.', { metrics: { x: { ...MEASURED, unit: 'ratio', definition: ' ' } } })
+  assert.deepEqual(rulesOf(blankDefinition.leaks), ['error:definition-required'])
+})
+
+test('max-age fails a fetched_at it cannot age, and one from the future', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'wt-'))
+  const at = async (fetched_at: string) => {
+    await writeFile(join(dir, 'report.md'), 'V {{m:x}}.')
+    await writeFile(join(dir, 'metrics.json'), JSON.stringify({ metrics: { x: { ...MEASURED, fetched_at } } }))
+    const { leaks } = await compile(join(dir, 'report.md'), join(dir, 'metrics.json'), { maxAgeDays: 30, now: new Date('2026-09-15T20:00:00Z') })
+    return rulesOf(leaks)
+  }
+  assert.deepEqual(await at('last year'), ['error:bad-fetched-at'])
+  assert.deepEqual(await at('2099-01-01'), ['error:bad-fetched-at'])
+  assert.deepEqual(await at('-'), [])
+  // already tomorrow east of UTC
+  assert.deepEqual(await at('2026-09-16'), [])
+})
+
+test('a bare number is not a name, so it is not an identifier', async () => {
+  for (const value of ['1428', '0.155', '15 percent', '+15%', 'USD1500', '1428 USD', '$1,428', 'x3', 1428]) {
+    const { leaks } = await compileCase('V {{m:x}} {{id:k}}.', { metrics: { x: MEASURED }, identifiers: { k: value } })
+    assert.deepEqual(rulesOf(leaks), ['error:identifier-measurement'], String(value))
+  }
+  for (const value of ['3.2.0', 'v3.2', 'checkout_v2', 'build 4512', '30초', 'EXP-42', 'x86', '2026-09-01']) {
+    const { leaks } = await compileCase('V {{m:x}} {{id:k}}.', { metrics: { x: MEASURED }, identifiers: { k: value } })
+    assert.deepEqual(leaks, [], value)
+  }
+})
+
+test('zero and coarse rates do not buy unlimited tolerance', async () => {
+  const change = (value: number, before: number, after: number) => compileCase('V {{m:d}}.', {
+    metrics: { d: { value, unit: 'ratio', definition: 'd', derived: { op: 'pct_change', before, after } } },
+  })
+  assert.deepEqual(rulesOf((await change(0, 100, 145)).leaks), ['error:derived-mismatch'])
+  assert.deepEqual(rulesOf((await change(0.5, 100, 145)).leaks), ['error:derived-mismatch'])
+  assert.deepEqual(rulesOf((await change(1, 100, 240)).leaks), ['error:derived-mismatch'])
+  assert.deepEqual((await change(0.45, 100, 145)).leaks, [])
+  // JSON cannot say 0.30, so 0.3 is read as a whole percentage
+  assert.deepEqual((await change(0.3, 1000, 1302)).leaks, [])
+
+  const diff = (value: number, a: number, b: number) => compileCase('V {{m:d}}.', {
+    metrics: { d: { value, unit: 'USD', derived: { op: 'diff', a, b } } },
+  })
+  assert.deepEqual(rulesOf((await diff(0, 1.4, 1)).leaks), ['error:derived-mismatch'])
+  assert.deepEqual((await diff(0, 1, 1)).leaks, [])
+  assert.deepEqual((await diff(48, 49.6, 2)).leaks, [])
+})
+
+test('the unknown-op message lists every op the compiler supports', async () => {
+  const { leaks } = await compileCase('V {{m:s}}.', {
+    metrics: { s: { value: 1, unit: 'USD', derived: { op: 'median', of: ['s'] } } },
+  })
+  for (const op of ['sum', 'avg', 'pct_change', 'ratio', 'diff']) assert.ok(leaks[0].detail?.includes(op), op)
 })

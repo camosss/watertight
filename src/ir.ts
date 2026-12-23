@@ -1,31 +1,17 @@
+import { RATE_UNITS, statedDecimals } from './derive.js'
+import { measurementShape } from './scan.js'
 import type { Assertion, Ir, Leak, Metric } from './types.js'
 
-/** Units whose meaning depends on how they were aggregated — a bare value misleads. */
-const DEFINITION_REQUIRED = new Set(['ratio', 'ratio-point'])
-
-function decimals(n: number): number {
-  const s = String(n)
-  const e = s.indexOf('e')
-  if (e !== -1) {
-    // 1e-7 has 7 decimals, 1.5e-7 has 8 — exponential notation must not disarm the precision check
-    const exp = Number(s.slice(e + 1))
-    const mantissa = s.slice(0, e)
-    const dot = mantissa.indexOf('.')
-    return Math.max(0, (dot === -1 ? 0 : mantissa.length - dot - 1) - exp)
-  }
-  const dot = s.indexOf('.')
-  return dot === -1 ? 0 : s.length - dot - 1
-}
-
 const isFiniteNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+const isText = (v: unknown): v is string => typeof v === 'string' && v.trim() !== ''
 
 /**
  * A stored derived value must be correctly rounded to its own precision: writing 0.15
  * for a computed 0.155 is a mismatch, writing 0.155 for 0.15517 is fine. This is what
  * caught a rounding error in the first real document this schema was tested against.
  */
-function roundsTo(stored: number, computed: number): boolean {
-  return Math.abs(stored - computed) < 0.5 * 10 ** -decimals(stored)
+function roundsTo(m: Metric, computed: number): boolean {
+  return Math.abs((m.value as number) - computed) < 0.5 * 10 ** -statedDecimals(m)
 }
 
 export function parseIr(raw: unknown): { ir?: Ir; leaks: Leak[] } {
@@ -34,16 +20,16 @@ export function parseIr(raw: unknown): { ir?: Ir; leaks: Leak[] } {
 
   const identifiers: Record<string, string> = {}
   // an identifier names a thing (version, flag, unit id); a value shaped like a
-  // measurement is a number smuggled past the receipt requirement through the id door
-  const MEASUREMENT_SHAPE = /(%p?$)|(^\d{1,3}(,\d{3})+(\.\d+)?$)|(^\d+(\.\d+)?\s*(원|건|명|회)$)/
+  // measurement — or a bare number, which nobody can tell from one — is a number smuggled
+  // past the receipt requirement through the id door
   for (const [k, v] of Object.entries((root['identifiers'] as object) ?? {})) {
     identifiers[k] = String(v)
-    if (MEASUREMENT_SHAPE.test(identifiers[k].trim())) {
+    if (measurementShape(identifiers[k]) || /%p?$/.test(identifiers[k].trim())) {
       leaks.push({
         severity: 'error',
         rule: 'identifier-measurement',
         message: `identifier "${k}" is "${identifiers[k]}" — that is a measurement, not a name`,
-        detail: 'Move it to metrics with a source, or it is a number without a receipt.',
+        detail: 'Move it to metrics with a source. If it really is a name, spell out what it names: "v3.2", "build 4512".',
       })
     }
   }
@@ -74,7 +60,7 @@ export function parseIr(raw: unknown): { ir?: Ir; leaks: Leak[] } {
     if (typeof m.unit !== 'string' || m.unit.length === 0) {
       leaks.push({ severity: 'error', rule: 'missing-field', message: `metric "${key}" has no unit` })
     }
-    if (DEFINITION_REQUIRED.has(m.unit) && !m.definition) {
+    if (RATE_UNITS.has(m.unit) && !isText(m.definition)) {
       leaks.push({
         severity: 'error',
         rule: 'definition-required',
@@ -114,7 +100,7 @@ export function parseIr(raw: unknown): { ir?: Ir; leaks: Leak[] } {
           total += part.value
         }
         const computed = m.derived.op === 'avg' ? total / m.derived.of.length : total
-        if (!broken && !roundsTo(m.value, computed)) {
+        if (!broken && !roundsTo(m, computed)) {
           leaks.push({
             severity: 'error',
             rule: 'derived-mismatch',
@@ -133,7 +119,7 @@ export function parseIr(raw: unknown): { ir?: Ir; leaks: Leak[] } {
           continue
         }
         const computed = (after - before) / before
-        if (!roundsTo(m.value, computed)) {
+        if (!roundsTo(m, computed)) {
           leaks.push({
             severity: 'error',
             rule: 'derived-mismatch',
@@ -153,7 +139,7 @@ export function parseIr(raw: unknown): { ir?: Ir; leaks: Leak[] } {
           continue
         }
         const computed = m.derived.op === 'ratio' ? a / b : a - b
-        if (!roundsTo(m.value, computed)) {
+        if (!roundsTo(m, computed)) {
           leaks.push({
             severity: 'error',
             rule: 'derived-mismatch',
@@ -167,13 +153,21 @@ export function parseIr(raw: unknown): { ir?: Ir; leaks: Leak[] } {
           severity: 'error',
           rule: 'bad-derived',
           message: `metric "${key}" has unknown derived op "${(m.derived as { op: string }).op}"`,
-          detail: 'Supported ops: sum, pct_change. A derivation the compiler cannot recompute cannot hold water.',
+          detail: 'Supported ops: sum, avg, pct_change, ratio, diff. A derivation the compiler cannot recompute cannot hold water.',
         })
       }
     } else {
-      // a measured value must say where it came from and when
-      for (const field of ['source', 'window', 'fetched_at'] as const) {
-        if (m[field] === undefined) {
+      // a measured value must say where it came from and when — null, "" and {} say nothing
+      if (!isText(m.source?.type)) {
+        leaks.push({
+          severity: 'error',
+          rule: 'missing-field',
+          message: `metric "${key}" has no ${m.source ? 'usable source' : 'source'}`,
+          detail: 'A source is an object with at least a type: { "type": "sql", "query": "…" }.',
+        })
+      }
+      for (const field of ['window', 'fetched_at'] as const) {
+        if (!isText(m[field])) {
           leaks.push({ severity: 'error', rule: 'missing-field', message: `metric "${key}" has no ${field}` })
         }
       }

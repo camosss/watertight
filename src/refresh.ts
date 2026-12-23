@@ -1,6 +1,7 @@
 import { execSync } from 'node:child_process'
 import { readFile, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
+import { statedDecimals } from './derive.js'
 import type { Metric, Source } from './types.js'
 
 /**
@@ -163,8 +164,7 @@ export async function refresh(irPath: string, options: RefreshOptions): Promise<
       }
       // every recomputed value keeps the author's stated precision — refresh must not
       // turn 0.155 into 0.1551724 or write float noise over an exact 0.3
-      const authorDecimals = (String(m.value).split('.')[1] ?? '').length
-      const rounded = (v: number) => Number(v.toFixed(authorDecimals))
+      const rounded = (v: number) => Number(v.toFixed(statedDecimals(m)))
       let computed: number
       if (m.derived.op === 'sum' || m.derived.op === 'avg') {
         if (!Array.isArray(m.derived.of) || m.derived.of.length === 0) {
