@@ -54,7 +54,8 @@ number yet.
   put enough alongside it that a stranger could re-fetch the value.
 - Numbers that *name* rather than *measure* (versions, flags, unit IDs) go
   in `identifiers`, not `metrics`. A measurement-shaped identifier ("47%",
-  "1,428") is a leak — the id door is not a receipt bypass.
+  "1,428") or a bare number ("1428") is a leak — the id door is not a receipt
+  bypass. Spell out what a numeric name names: "v3.2", "build 4512".
 - Anything computed from other metrics must be `derived` — the compiler
   recomputes it and rejects mismatches beyond the value's own precision.
   Ops: `sum`/`avg` (`{ "op": "sum", "of": ["k1", "k2"] }`), `pct_change`
@@ -62,6 +63,8 @@ number yet.
   (`{ "op": "ratio", "a": "k1", "b": "k2" }` — a/b and a−b). Operands are metric
   keys (preferred) or inline numbers. Never hand-compute one of these and
   present it as measured — that is an unverified value.
+- A relative change (`pct_change`) is a `ratio` and renders as +16.1%.
+  `ratio-point` (%p) is for the `diff` of two ratios.
 - `ratio` / `ratio-point` metrics require a `definition`. Ratios above 1.0
   are legal but the definition must explain the basis.
 - A hypothesis or plan figure is still a metric — source it as

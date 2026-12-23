@@ -24,7 +24,8 @@ Options
                      numbers age, and a stale receipt is quietly becoming a leak
   --max-raw <n>      compile only: fail when the report uses more than n {{raw:}}
                      escapes — the escape hatch must stay boundable
-  --strict           compile only: promote warnings (worded-number) to errors.
+  --strict           compile only: promote warnings (worded-number, unit-mismatch,
+                     numbers in inline code) to errors.
                      info (unused-metric) is a drift signal and never promotes
   --format <html|md> output format (default: html). md is grounded markdown with a
                      receipts appendix — pastes into Notion, PR bodies or Slack intact
