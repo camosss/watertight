@@ -511,3 +511,69 @@ test('the markdown appendix shows what each assertion judged', async () => {
   assert.match(output ?? '', /### Assertions \(1\)/)
   assert.match(output ?? '', /\*\*under_target\*\*: 1,428 lt 30,000 — holds/)
 })
+
+const rulesOf = (leaks: { severity: string; rule: string }[]) => leaks.map((l) => `${l.severity}:${l.rule}`)
+
+test('a hard-wrapped line that starts with a number is prose, not a list', async () => {
+  for (const report of [
+    'Count {{m:x}}. Before the change the old total was\n1500. That is all.',
+    'Count {{m:x}}.\n\n1500. That was the old total.',
+    '- count {{m:x}}, where the old total was\n  1500. That is all.',
+    '1. count {{m:x}}, where the old total was\n   1500. That is all.',
+    '1. count {{m:x}}\n2. next\n\nBefore the change the total was\n3. That is all.',
+    'Count {{m:x}}, and the retries went down to\n1. That is all.',
+    '{{m:x}} 1500. That is all.',
+  ]) {
+    const { leaks } = await compileCase(report, { metrics: { x: MEASURED } })
+    assert.deepEqual(rulesOf(leaks), ['error:naked-number'], report)
+  }
+})
+
+test('real ordered lists and numbered headings stay exempt', async () => {
+  for (const report of [
+    'Count {{m:x}}.\n\n1. first\n2. second\n3. third',
+    'Steps for {{m:x}}:\n1. first\n2. second',
+    '1. first {{m:x}}\n   wrapped\n2. second\n   1. nested\n3. third',
+    '1. first {{m:x}}\n\n```\ncode\n```\n\n2. second',
+    '1. first {{m:x}}\n1. second\n1. third',
+    '4. fourth {{m:x}}\n5. fifth',
+    '## 2. Results\n\nCount {{m:x}}.',
+    '## Steps\n1. only {{m:x}}',
+  ]) {
+    const { leaks } = await compileCase(report, { metrics: { x: MEASURED } })
+    assert.deepEqual(rulesOf(leaks), [], report)
+  }
+})
+
+test('a currency code or a multiplier glued to a number is a measurement, not a name', async () => {
+  for (const text of ['about USD1500 last month', 'about krw1,500 last month', 'x3 versus control', 'x1.5 versus control', 'up15% overall']) {
+    const { leaks } = await compileCase(`It was ${text}. {{m:x}}`, { metrics: { x: MEASURED } })
+    assert.ok(leaks.some((l) => l.rule === 'naked-number' && l.severity === 'error'), text)
+  }
+  const names = await compileCase('Q3 on x86 and x64 with x509, PHP8, H264, S3 and v6.109.0. {{m:x}}', { metrics: { x: MEASURED } })
+  assert.deepEqual(names.leaks, [])
+})
+
+test('a measurement in inline code still reads as a measurement', async () => {
+  for (const code of ['15%', '+15.5 %', '1,428', 'USD1500', '$1500', '1428 USD', '15 percent', '72건', 'x3']) {
+    const { leaks, output } = await compileCase(`It went up \`${code}\`. {{m:x}}`, { metrics: { x: MEASURED } })
+    assert.deepEqual(rulesOf(leaks), ['error:naked-number'], code)
+    assert.equal(leaks[0].line, 1)
+    assert.equal(output, undefined)
+  }
+  // a bare number may be a status code, and a percentage may be CSS — reported, not blocked
+  for (const code of ['1500', '404', 'width: 50%']) {
+    const { leaks, output } = await compileCase(`See \`${code}\`. {{m:x}}`, { metrics: { x: MEASURED } })
+    assert.deepEqual(rulesOf(leaks), ['warn:naked-number'], code)
+    assert.ok(output)
+  }
+  const syntax = await compileCase('`retry(3)`, `v6.109.0`, `3.2.0`, `utf8`. {{m:x}}\n\n```\n15%\n`15%`\n```', { metrics: { x: MEASURED } })
+  assert.deepEqual(syntax.leaks, [])
+})
+
+test('digits outside ASCII are digits to a reader', async () => {
+  for (const text of ['up １５％', 'up ١٥٪', '½ of it', 'up &#x31;&#x35;%']) {
+    const { leaks } = await compileCase(`It went ${text}. {{m:x}}`, { metrics: { x: MEASURED } })
+    assert.ok(leaks.some((l) => l.rule === 'naked-number'), text)
+  }
+})
