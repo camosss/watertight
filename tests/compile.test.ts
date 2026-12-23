@@ -698,3 +698,8 @@ test('the fixture states its relative lift in %', async () => {
   const { output } = await compile(join(FIXTURE, 'report.md'), join(FIXTURE, 'metrics.json'), 'md')
   assert.match(output ?? '', /a lift of \*\*\+16\.1%\*\*/)
 })
+
+test('a list at the end of the report has no empty bullet', async () => {
+  const { output } = await compileCase('Count {{m:x}}\n\n- one\n- two\n', { metrics: { x: MEASURED } })
+  assert.match(output ?? '', /<ul><li>one<\/li><li>two<\/li><\/ul>/)
+})

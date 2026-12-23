@@ -65,6 +65,7 @@ export function receipt(m: Metric, includeDefinition = true): string {
 /** Minimal markdown: headings, paragraphs, bold, unordered lists. The narrative layer is deliberately thin. */
 function markdown(src: string): string {
   return src
+    .trim()
     .split(/\n{2,}/)
     .map((block) => {
       const h = block.match(/^(#{1,3}) (.*)$/s)
