@@ -44,7 +44,7 @@ const METRICS = `${JSON.stringify(
       },
       conversion_change: {
         value: 0.161,
-        unit: 'ratio-point',
+        unit: 'ratio',
         definition: 'relative change in conversion',
         derived: { op: 'pct_change', before: 'conversion_before', after: 'conversion_after' },
       },

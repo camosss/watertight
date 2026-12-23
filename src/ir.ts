@@ -69,6 +69,15 @@ export function parseIr(raw: unknown): { ir?: Ir; leaks: Leak[] } {
       })
     }
 
+    if (m.derived?.op === 'pct_change' && m.unit === 'ratio-point') {
+      leaks.push({
+        severity: 'warn',
+        rule: 'unit-mismatch',
+        message: `metric "${key}" is a relative change in ratio-point — it would read as percentage points`,
+        detail: 'Use unit "ratio" for a pct_change; ratio-point is for the diff of two ratios.',
+      })
+    }
+
     if (m.derived) {
       if (Array.isArray(m.value)) {
         leaks.push({ severity: 'error', rule: 'bad-derived', message: `metric "${key}": a range cannot be derived` })

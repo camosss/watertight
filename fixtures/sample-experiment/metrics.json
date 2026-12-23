@@ -30,7 +30,7 @@
     },
     "cvr_lift": {
       "value": 0.161,
-      "unit": "ratio-point",
+      "unit": "ratio",
       "definition": "relative lift, treatment vs control",
       "derived": {
         "op": "pct_change",

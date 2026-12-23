@@ -41,7 +41,7 @@ number yet.
       "derived": { "op": "sum", "of": ["revenue_ios", "revenue_android"] }
     },
     "lift": {
-      "value": 0.161, "unit": "ratio-point",
+      "value": 0.161, "unit": "ratio",
       "definition": "relative change in conversion",
       "derived": { "op": "pct_change", "before": "conversion_before", "after": "conversion_after" }
     }

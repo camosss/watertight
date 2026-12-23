@@ -109,7 +109,7 @@ do, so hand-computed values don't have to masquerade as measured ones:
 ```json
 "lift": {
   "value": 0.161,
-  "unit": "ratio-point",
+  "unit": "ratio",
   "definition": "relative change in conversion",
   "derived": { "op": "pct_change", "before": "conversion_before", "after": "conversion_after" }
 },
@@ -188,7 +188,7 @@ or Slack with its provenance intact — every figure bold with a superscript
 into a receipts appendix:
 
 ```markdown
-Conversion moved from **3.1%** ⁽¹⁾ to **3.6%** ⁽²⁾, a lift of **+16.1%p** ⁽³⁾.
+Conversion moved from **3.1%** ⁽¹⁾ to **3.6%** ⁽²⁾, a lift of **+16.1%** ⁽³⁾.
 
 ---
 
@@ -198,7 +198,7 @@ Conversion moved from **3.1%** ⁽¹⁾ to **3.6%** ⁽²⁾, a lift of **+16.1%
    sql · reports/checkout.sql · 2026-08-15 ~ 2026-08-31 · fetched 2026-09-15
 2. **conversion_after** = 3.6% — purchases / sessions entering checkout
    sql · reports/checkout.sql · 2026-09-01 ~ 2026-09-14 · fetched 2026-09-15
-3. **lift** = +16.1%p — relative change in conversion
+3. **lift** = +16.1% — relative change in conversion
    = conversion_before → conversion_after (recomputed)
 ```
 
