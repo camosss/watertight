@@ -115,8 +115,9 @@ test('an empty IR never passes', async () => {
 
 test('narrative html is escaped — injection cannot ride a report', async () => {
   // no digits in the payload — a digit would (correctly) be flagged as a leak first
-  const { html, leaks } = await compileCase('<script>alert("x")</script> count {{m:x}}', { metrics: { x: MEASURED } })
+  const { output: html, leaks } = await compileCase('<script>alert("x")</script> count {{m:x}}', { metrics: { x: MEASURED } })
   assert.equal(leaks.length, 0)
+  assert.ok(html?.includes('&lt;script&gt;'))
   assert.ok(!html?.includes('<script>'))
 })
 
@@ -647,4 +648,29 @@ test('the unknown-op message lists every op the compiler supports', async () => 
     metrics: { s: { value: 1, unit: 'USD', derived: { op: 'median', of: ['s'] } } },
   })
   for (const op of ['sum', 'avg', 'pct_change', 'ratio', 'diff']) assert.ok(leaks[0].detail?.includes(op), op)
+})
+
+test('a unit is escaped in the html render, in prose and in the receipts', async () => {
+  const { leaks, output } = await compileCase('V {{m:x}}. {{claim: fine | evidence: x}}', {
+    metrics: { x: { ...MEASURED, unit: '<img src=x onerror=alert()>' } },
+  })
+  assert.deepEqual(leaks, [])
+  assert.ok(!output?.includes('<img'))
+  assert.equal(output?.match(/42 &lt;img src=x/g)?.length, 3)
+})
+
+test('raw text is escaped once', async () => {
+  const { output } = await compileCase('{{raw:Q&A <b>}} {{m:x}}', { metrics: { x: MEASURED } })
+  assert.ok(output?.includes('<p>Q&amp;A &lt;b&gt; '))
+})
+
+test('a number in a unit is a number in the narrative', async () => {
+  const unit = async (u: string) => (await compileCase('V {{m:x}}.', { metrics: { x: { ...MEASURED, unit: u } } })).leaks
+  for (const u of ['USD (up 15% YoY)', 'USD, up `15%`', '1500. USD']) {
+    const leaks = await unit(u)
+    assert.deepEqual(rulesOf(leaks), ['error:naked-number'], u)
+    assert.match(leaks[0].message, /unit of metric "x"/)
+  }
+  // a rate base names the unit
+  for (const u of ['USD', 'm2', 'kg CO2', 'USD per 1,000 sessions', 'errors/1000 requests']) assert.deepEqual(await unit(u), [], u)
 })
