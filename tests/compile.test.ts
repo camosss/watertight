@@ -50,7 +50,7 @@ test('a number outside a reference is a leak', async () => {
 test('dates, code, urls and raw spans are not leaks — heading text is', async () => {
   const { leaks } = await compileCase(
     '# Rollout\n\nSince 2026-09-01, `retry(3)` ran. Roughly {{raw:one in five}} sessions. '
-      + 'See [dash](https://mixpanel.com/project/2773336) or https://x.com/p/42. Count: {{m:x}}',
+      + 'See [dash](https://mixpanel.com/project/1) or https://x.com/p/42. Count: {{m:x}}',
     { metrics: { x: MEASURED } },
   )
   assert.equal(leaks.length, 0)
