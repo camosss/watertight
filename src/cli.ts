@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 import { access, readFile, writeFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import { compile, type Format } from './compile.js'
-import { basename } from 'node:path'
 import { refresh, type Fetcher } from './refresh.js'
 import { CLAIM, evidenceKeys } from './markers.js'
 import { parseIr } from './ir.js'
@@ -37,9 +36,9 @@ Options
                      Loading a module runs its code — only pass files you wrote or trust.
   --allow-commands   refresh/verify: let "command" sources run shell (off by default —
                      an IR from someone else's repo must not execute code on your machine)
-  --json          machine-readable result on stdout
-  -v, --version   print the version
-  -h, --help      show this message
+  --json             machine-readable result on stdout
+  -v, --version      print the version
+  -h, --help         show this message
 
 watertight only reads the two input files and writes the one output file — nothing else.
 `
