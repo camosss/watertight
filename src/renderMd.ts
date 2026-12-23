@@ -1,3 +1,4 @@
+import { CLAIM, evidenceKeys, ID_REF, METRIC_REF, RAW } from './markers.js'
 import { formatValue, linkifyMd, metricKind, protectCode, receipt } from './render.js'
 import type { Ir } from './types.js'
 
@@ -15,30 +16,30 @@ export function renderMarkdown(report: string, ir: Ir): string {
 
   const { text: protectedReport, restore } = protectCode(report)
   const body = restore(protectedReport
-    .replace(/\{\{m:([\w-]+)\}\}/g, (_, key) => {
+    .replace(METRIC_REF, (_, key) => {
       if (!used.includes(key)) used.push(key)
       const m = ir.metrics[key]
       const marker = sup(used.indexOf(key) + 1)
       // an assumption reads differently at a glance: ⁽³ᵃ⁾, and the appendix says why
       return `**${formatValue(m)}** ${metricKind(m) === 'assumption' ? marker.replace('⁾', 'ᵃ⁾') : marker}`
     })
-    .replace(/\{\{id:([\w-]+)\}\}/g, (_, key) => `\`${ir.identifiers[key]}\``)
+    .replace(ID_REF, (_, key) => `\`${ir.identifiers[key]}\``)
     .replace(
-      /\{\{claim:([^|}]*)\|\s*evidence:([^}]*)\}\}/g,
+      CLAIM,
       (_, text, evidence) => `**${text.trim()}** *(evidence: ${evidence.trim()})*`,
     )
-    .replace(/\{\{raw:([^}]*)\}\}/g, (_, text) => text))
+    .replace(RAW, (_, text) => text))
 
   // evidence-only metrics get receipts too — a claim's reader must be able to check its keys
-  for (const [, , evidence] of protectedReport.matchAll(/\{\{claim:([^|}]*)\|\s*evidence:([^}]*)\}\}/g)) {
-    for (const key of evidence.split(',').map((k) => k.trim()).filter(Boolean)) {
+  for (const [, , evidence] of protectedReport.matchAll(CLAIM)) {
+    for (const key of evidenceKeys(evidence)) {
       if (ir.metrics[key] && !used.includes(key)) used.push(key)
     }
   }
 
   // the report discloses its own escape hatches — a reader (and a reviewer) sees
   // exactly which prose numbers carry no receipt
-  const raws = [...protectedReport.matchAll(/\{\{raw:([^}]*)\}\}/g)].map((m) => m[1].trim())
+  const raws = [...protectedReport.matchAll(RAW)].map((m) => m[1].trim())
   const rawSection =
     raws.length === 0
       ? ''

@@ -1,6 +1,6 @@
-import { RATE_UNITS, statedDecimals } from './derive.js'
+import { derive, RATE_UNITS, statedDecimals } from './derive.js'
 import { measurementShape } from './scan.js'
-import type { Assertion, Ir, Leak, Metric } from './types.js'
+import type { Assertion, Derived, Ir, Leak, Metric } from './types.js'
 
 const isFiniteNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
 const isText = (v: unknown): v is string => typeof v === 'string' && v.trim() !== ''
@@ -12,6 +12,13 @@ const isText = (v: unknown): v is string => typeof v === 'string' && v.trim() !=
  */
 function roundsTo(m: Metric, computed: number): boolean {
   return Math.abs((m.value as number) - computed) < 0.5 * 10 ** -statedDecimals(m)
+}
+
+function describe(d: Derived, computed: number): string {
+  if (d.op === 'sum') return `its parts sum to ${computed}`
+  if (d.op === 'avg') return `its parts average to ${computed}`
+  if (d.op === 'pct_change') return `${d.before} → ${d.after} computes to ${computed.toFixed(4)}`
+  return `${d.a} ${d.op === 'ratio' ? '/' : '−'} ${d.b} computes to ${computed.toFixed(4)}`
 }
 
 export function parseIr(raw: unknown): { ir?: Ir; leaks: Leak[] } {
@@ -83,86 +90,22 @@ export function parseIr(raw: unknown): { ir?: Ir; leaks: Leak[] } {
         leaks.push({ severity: 'error', rule: 'bad-derived', message: `metric "${key}": a range cannot be derived` })
         continue
       }
-      const endpoint = (v: number | string): number | undefined => {
-        if (typeof v === 'number') return v
-        const ref = metrics[v]
-        return ref && typeof ref.value === 'number' ? ref.value : undefined
-      }
-      if (m.derived.op === 'sum' || m.derived.op === 'avg') {
-        if (!Array.isArray(m.derived.of) || m.derived.of.length === 0) {
+      const result = derive(m, metrics)
+      if ('problems' in result) {
+        for (const problem of result.problems) {
           leaks.push({
             severity: 'error',
             rule: 'bad-derived',
-            message: `metric "${key}": ${m.derived.op} needs a non-empty "of" array of metric keys`,
-          })
-          continue
-        }
-        let total = 0
-        let broken = false
-        for (const ref of m.derived.of) {
-          const part = metrics[ref]
-          if (!part || typeof part.value !== 'number') {
-            leaks.push({ severity: 'error', rule: 'bad-derived', message: `metric "${key}" ${m.derived.op}s unknown or non-scalar metric "${ref}"` })
-            broken = true
-            continue
-          }
-          total += part.value
-        }
-        const computed = m.derived.op === 'avg' ? total / m.derived.of.length : total
-        if (!broken && !roundsTo(m, computed)) {
-          leaks.push({
-            severity: 'error',
-            rule: 'derived-mismatch',
-            message: `metric "${key}" is ${m.value}, but its parts ${m.derived.op === 'avg' ? 'average' : 'sum'} to ${computed}`,
+            message: `metric "${key}": ${problem}`,
+            detail: 'A derivation the compiler cannot recompute cannot hold water.',
           })
         }
-      } else if (m.derived.op === 'pct_change') {
-        const before = endpoint(m.derived.before)
-        const after = endpoint(m.derived.after)
-        if (before === undefined || after === undefined || before === 0) {
-          leaks.push({
-            severity: 'error',
-            rule: 'bad-derived',
-            message: `metric "${key}": pct_change endpoints must be numbers or scalar metric keys (got ${m.derived.before} → ${m.derived.after})`,
-          })
-          continue
-        }
-        const computed = (after - before) / before
-        if (!roundsTo(m, computed)) {
-          leaks.push({
-            severity: 'error',
-            rule: 'derived-mismatch',
-            message: `metric "${key}" is ${m.value}, but ${m.derived.before} → ${m.derived.after} computes to ${computed.toFixed(4)}`,
-            detail: 'A derived value must be correctly rounded to its own precision.',
-          })
-        }
-      } else if (m.derived.op === 'ratio' || m.derived.op === 'diff') {
-        const a = endpoint(m.derived.a)
-        const b = endpoint(m.derived.b)
-        if (a === undefined || b === undefined || (m.derived.op === 'ratio' && b === 0)) {
-          leaks.push({
-            severity: 'error',
-            rule: 'bad-derived',
-            message: `metric "${key}": ${m.derived.op} operands must be numbers or scalar metric keys (got ${m.derived.a}, ${m.derived.b})`,
-          })
-          continue
-        }
-        const computed = m.derived.op === 'ratio' ? a / b : a - b
-        if (!roundsTo(m, computed)) {
-          leaks.push({
-            severity: 'error',
-            rule: 'derived-mismatch',
-            message: `metric "${key}" is ${m.value}, but ${m.derived.a} ${m.derived.op === 'ratio' ? '/' : '−'} ${m.derived.b} computes to ${computed.toFixed(4)}`,
-            detail: 'A derived value must be correctly rounded to its own precision.',
-          })
-        }
-      } else {
-        // an op the verifier cannot recompute must never pass as verified
+      } else if (!roundsTo(m, result.value)) {
         leaks.push({
           severity: 'error',
-          rule: 'bad-derived',
-          message: `metric "${key}" has unknown derived op "${(m.derived as { op: string }).op}"`,
-          detail: 'Supported ops: sum, avg, pct_change, ratio, diff. A derivation the compiler cannot recompute cannot hold water.',
+          rule: 'derived-mismatch',
+          message: `metric "${key}" is ${m.value}, but ${describe(m.derived, result.value)}`,
+          detail: 'A derived value must be correctly rounded to its own precision.',
         })
       }
     } else {

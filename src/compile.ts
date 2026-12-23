@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { parseIr } from './ir.js'
+import { CLAIM, evidenceKeys, METRIC_REF } from './markers.js'
 import { render } from './render.js'
 import { renderMarkdown } from './renderMd.js'
 import { blankCode, scanCodeNumbers, scanMarkers, scanNakedNumbers, scanRefs, scanUnit, scanWordedNumbers } from './scan.js'
@@ -105,9 +106,9 @@ export async function compile(
 
     // a metric nothing references is drift, not a failure — info, and never promoted
     const referenced = new Set<string>()
-    for (const m of prose.matchAll(/\{\{m:([\w-]+)\}\}/g)) referenced.add(m[1])
-    for (const [, , evidence] of prose.matchAll(/\{\{claim:([^|}]*)\|\s*evidence:([^}]*)\}\}/g)) {
-      for (const k of evidence.split(',').map((k) => k.trim()).filter(Boolean)) referenced.add(k)
+    for (const m of prose.matchAll(METRIC_REF)) referenced.add(m[1])
+    for (const [, , evidence] of prose.matchAll(CLAIM)) {
+      for (const k of evidenceKeys(evidence)) referenced.add(k)
     }
     for (const m of Object.values(ir.metrics)) {
       const d = m?.derived
